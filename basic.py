@@ -15,11 +15,19 @@ def login(event=None):
 
     if not username or not password:
         message.configure(text="Please fill in both fields", text_color="orange")
-    elif username == "admin" and password == "1234":  # demo only
+        return
+
+    try:
+        valid = check_login(username, password)
+    except psycopg2.Error as e:
+        print(e)
+        message.configure(text="Database error", text_color="red")
+        return
+
+    if valid:
         message.configure(text="Login successful", text_color="green")
     else:
         message.configure(text="Invalid username or password", text_color="red")
-
 
 title = ctk.CTkLabel(app, text="Login", font=("Arial", 24, "bold"))
 title.pack(pady=(40, 20))
