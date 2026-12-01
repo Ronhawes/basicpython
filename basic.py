@@ -1,4 +1,6 @@
 import customtkinter as ctk
+import psycopg2
+from db import check_login
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
