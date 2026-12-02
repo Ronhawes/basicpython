@@ -21,24 +21,24 @@ def run(query, params=None):
 
 def create_table():
     run("""
-        CREATE TABLE IF NOT EXISTS users (
+        CREATE TABLE IF NOT EXISTS app_users (
             id SERIAL PRIMARY KEY,
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL
         )
     """)
     # blocks access through Supabase's web API
-    run("ALTER TABLE users ENABLE ROW LEVEL SECURITY")
+    run("ALTER TABLE app_users ENABLE ROW LEVEL SECURITY")
 
 
 def add_user(username, password):
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    run("INSERT INTO users (username, password_hash) VALUES (%s, %s)",
+    run("INSERT INTO app_users (username, password_hash) VALUES (%s, %s)",
         (username, hashed))
 
 
 def check_login(username, password):
-    row = run("SELECT password_hash FROM users WHERE username = %s",
+    row = run("SELECT password_hash FROM app_users WHERE username = %s",
               (username,))
     return row is not None and bcrypt.checkpw(password.encode(), row[0].encode())
 
