@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           background: #1a1a1a; color: #eee; font-family: Arial, sans-serif; }
+    form { width: 280px; display: flex; flex-direction: column; gap: 12px; }
+    h1 { text-align: center; margin-bottom: 8px; }
+    input, button { height: 40px; border-radius: 6px; border: 1px solid #444;
+                    padding: 0 12px; font-size: 15px; }
+    input { background: #2b2b2b; color: #eee; }
+    button { background: #1f6aa5; color: #fff; border: none; cursor: pointer; }
+    button:hover { background: #2a7bbd; }
+    .error { color: #ff6b6b; text-align: center; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <form method="post">
+    <h1>Login</h1>
+    <input name="username" placeholder="Username" required autofocus>
+    <input name="password" type="password" placeholder="Password" required>
+    <button type="submit">Login</button>
+    <div class="error">{{ error or "" }}</div>
+  </form>
+</body>
+</html>
