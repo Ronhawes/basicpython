@@ -1,20 +1,19 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard</title>
-  <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-           background: #1a1a1a; color: #eee; font-family: Arial, sans-serif; }
-    a { color: #6fb1e8; }
-  </style>
-</head>
-<body>
-  <div>
-    <h1>Welcome, {{ user }}</h1>
-    <a href="{{ url_for('logout') }}">Log out</a>
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div class="tag">CURRENT TOURNAMENT</div>
+  <h1>Safari Smash 3.0</h1>
+  <p>Get ready for three days of competitive padel. We're bringing together players
+     from across East Africa for an action-packed weekend. Enjoy!!!</p>
+  <div class="buttons">
+    <a class="btn primary" href="{{ url_for('now') }}">▶ Watch Live</a>
+    <a class="btn" href="{{ url_for('schedule') }}">Schedule</a>
   </div>
-</body>
-</html>
 
+  <div class="tiles">
+    <a class="tile" href="{{ url_for('schedule') }}">Schedule</a>
+    <a class="tile" href="{{ url_for('now') }}">Now Playing</a>
+    <a class="tile" href="{{ url_for('standing') }}">Standing</a>
+  </div>
+</section>
+{% endblock %}

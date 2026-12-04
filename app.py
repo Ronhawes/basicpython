@@ -37,7 +37,29 @@ def login():
 def dashboard():
     if "user" not in session:
         return redirect(url_for("login"))
-    return render_template("dashboard.html", user=session["user"])
+    return render_template("dashboard.html", user=session["user"], active="home")
+
+
+def simple_page(title, active):
+    if "user" not in session:
+        return redirect(url_for("login"))
+    return render_template("page.html", title=title, active=active,
+                           user=session["user"])
+
+
+@app.route("/schedule")
+def schedule():
+    return simple_page("Schedule", "schedule")
+
+
+@app.route("/now")
+def now():
+    return simple_page("Now", "now")
+
+
+@app.route("/standing")
+def standing():
+    return simple_page("Standing", "standing")
 
 
 @app.route("/logout")
