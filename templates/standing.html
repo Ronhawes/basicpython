@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="wrap">
+  <h1>KPF Rankings</h1>
+  <p class="sub">{% if updated %}Last updated {{ updated.strftime('%d %B %Y') }}{% else %}No rankings published yet{% endif %}</p>
+
+  <div class="tabs">
+    <a href="{{ url_for('standing', c='men') }}" class="{{ 'active' if cat == 'men' }}">Men</a>
+    <a href="{{ url_for('standing', c='women') }}" class="{{ 'active' if cat == 'women' }}">Women</a>
+  </div>
+
+  {% if rows %}
+  <table class="rank">
+    <thead><tr><th>#</th><th>Player</th><th>Tournaments</th><th class="pts">Points</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr><td class="num">{{ r.rank }}</td><td>{{ r.player }}</td><td>{{ r.tournaments }}</td><td class="pts">{{ r.points }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No rankings available for this category yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

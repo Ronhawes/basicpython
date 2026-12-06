@@ -3,6 +3,7 @@ load_dotenv()
 import os
 import bcrypt
 import psycopg2
+from psycopg2.extras import RealDictCursor
 
 
 def connect():
@@ -19,6 +20,18 @@ def run(query, params=None):
             return cur.fetchone() if cur.description else None
     finally:
         conn.close()
+
+
+
+
+def fetch_all(query, params=None):
+    conn = connect()
+    try:
+        with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(query, params)
+            return cur.fetchall()
+    finally:
+        conn.close()        
 
 
 def create_table():

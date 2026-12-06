@@ -1,14 +1,41 @@
 {% extends "base.html" %}
-{% block content %}
-<section class="hero">
-  <div class="tag">CURRENT TOURNAMENT</div>
-  <h1>Safari Smash 3.0</h1>
-  <p>Get ready for three days of competitive padel. We're bringing together players
-     from across East Africa for an action-packed weekend. Enjoy!!!</p>
-  <div class="buttons">
-    <a class="btn primary" href="{{ url_for('now') }}">▶ Watch Live</a>
-    <a class="btn" href="{{ url_for('schedule') }}">Schedule</a>
+
+{% macro poster(t, badge) %}
+<a class="poster" href="{{ url_for('schedule', t=t.id) }}">
+  {% if t.image_url %}
+    <img src="{{ t.image_url }}" alt="{{ t.name }}" loading="lazy">
+  {% else %}
+    <div class="poster-fallback">{{ t.name }}</div>
+  {% endif %}
+  <span class="poster-badge">{{ badge }}</span>
+  <div class="poster-info">
+    <strong>{{ t.name }}</strong>
+    <small>{{ t.venue or '' }}</small>
   </div>
+</a>
+{% endmacro %}
+
+{% block content %}
+<section class="hero"{% if tour and (tour.hero_image_url or tour.image_url) %} style="--hero-img: url('{{ tour.hero_image_url or tour.image_url }}')"{% endif %}>
+  {% if tour %}
+    <div class="tag">
+      {% if phase == 'live' %}HAPPENING NOW
+      {% elif phase == 'soon' %}STARTS IN {{ days_until }} DAY{{ 'S' if days_until != 1 }}
+      {% elif phase == 'next' %}NEXT TOURNAMENT
+      {% else %}LAST TOURNAMENT{% endif %}
+    </div>
+    <h1>{{ tour.name }}</h1>
+    <p>{{ tour.description }}</p>
+    <div class="meta">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</div>
+    <div class="buttons">
+      {% if phase == 'live' %}<a class="btn primary" href="{{ url_for('now') }}">▶ Live Now</a>{% endif %}
+      <a class="btn {{ '' if phase == 'live' else 'primary' }}" href="{{ url_for('schedule') }}">Schedule</a>
+    </div>
+  {% else %}
+    <div class="tag">PADELHUZ</div>
+    <h1>No tournament yet</h1>
+    <p>Check back soon for the next event.</p>
+  {% endif %}
 
   <div class="tiles">
     <a class="tile" href="{{ url_for('schedule') }}">Schedule</a>
@@ -16,4 +43,28 @@
     <a class="tile" href="{{ url_for('standing') }}">Standing</a>
   </div>
 </section>
+
+<div class="rows">
+  <section class="row-section">
+    <h2 class="row-title">Upcoming tournaments</h2>
+    {% if upcoming %}
+    <div class="row">
+      {% for t in upcoming %}{{ poster(t, fmt_range(t.start_date, t.end_date)) }}{% endfor %}
+    </div>
+    {% else %}
+    <p class="row-empty">No upcoming tournaments announced yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="row-section">
+    <h2 class="row-title">Past tournaments</h2>
+    {% if past %}
+    <div class="row">
+      {% for t in past %}{{ poster(t, fmt_range(t.start_date, t.end_date)) }}{% endfor %}
+    </div>
+    {% else %}
+    <p class="row-empty">No past tournaments yet.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

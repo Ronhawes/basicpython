@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="wrap">
+  <h1>Now</h1>
+  <p class="sub">This page refreshes every 30 seconds.</p>
+
+  <h2>Live matches</h2>
+  {% for m in live %}
+  <div class="match">
+    <div class="m-info">
+      <div class="m-teams">{{ m.team1 }} <span>vs</span> {{ m.team2 }}</div>
+      <div class="m-sub">{{ m.tournament }} · {{ m.category }}{% if m.court %} · {{ m.court }}{% endif %}</div>
+    </div>
+    <div><span class="score">{{ m.score or '' }}</span> <span class="badge live">LIVE</span></div>
+  </div>
+  {% else %}
+  <p class="muted">No matches are being played right now.</p>
+  {% endfor %}
+
+  <h2>Up next</h2>
+  {% for m in coming %}
+  <div class="match">
+    <div class="m-info">
+      <div class="m-teams">{{ m.team1 }} <span>vs</span> {{ m.team2 }}</div>
+      <div class="m-sub">{{ m.when }} · {{ m.category }}{% if m.court %} · {{ m.court }}{% endif %}</div>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No upcoming matches scheduled.</p>
+  {% endfor %}
+</div>
+<script>setTimeout(function () { location.reload(); }, 30000);</script>
+{% endblock %}
