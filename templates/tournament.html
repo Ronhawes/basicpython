@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro mrow(m) %}
+<div class="match">
+  <div class="m-time">{{ m.time or '—' }}</div>
+  <div class="m-info">
+    <div class="m-teams">{{ m.team1 }} <span>vs</span> {{ m.team2 }}</div>
+    <div class="m-sub">{{ m.when }}{% if m.court %} · {{ m.court }}{% endif %}</div>
+  </div>
+  <div>
+    {% if m.status == 'finished' %}<span class="score">{{ m.score }}</span>
+    {% elif m.status == 'live' %}<span class="badge live">LIVE</span>
+    {% else %}<span class="badge">Upcoming</span>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+<div class="wrap tour">
+  <a class="pill" href="{{ url_for('tournament', tid=tour.id) }}">← All levels</a>
+
+  <div class="chips">
+    {% for l in levels %}
+    <a class="chip {{ 'active' if current and l.id == current.id }}" style="--dot: {{ l.color }}"
+       href="{{ url_for('tournament', tid=tour.id, l=l.id) }}"><i></i>{{ l.name }}</a>
+    {% endfor %}
+  </div>
+
+  {% if not current %}
+    <h1>{{ tour.name }}</h1>
+    <p class="sub">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</p>
+    {% if levels %}
+    <div class="cards">
+      {% for l in levels %}
+      <a class="card" href="{{ url_for('tournament', tid=tour.id, l=l.id) }}">
+        <div class="card-date" style="color: {{ l.color }}">● LEVEL</div>
+        <h3>{{ l.name }}</h3>
+        <p>{{ l.teams }} pairs · {{ l.done }}/{{ l.total }} matches played</p>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">No levels have been added to this tournament yet.</p>
+    {% endif %}
+
+  {% else %}
+    <div class="lvl-head">
+      <div>
+        <h1>{{ current.name }}</h1>
+        <div class="rules">{{ rules }}</div>
+      </div>
+      <div class="seg">
+        <a href="{{ url_for('tournament', tid=tour.id, l=current.id, v='groups') }}" class="{{ 'active' if view == 'groups' }}">Groups</a>
+        <a href="{{ url_for('tournament', tid=tour.id, l=current.id, v='live') }}" class="{{ 'active' if view == 'live' }}">Live standings</a>
+        <a href="{{ url_for('tournament', tid=tour.id, l=current.id, v='ko') }}" class="{{ 'active' if view == 'ko' }}">Knockout</a>
+      </div>
+    </div>
+
+    {% if podium %}
+    <div class="podium">
+      <div class="pod first"><small>1st</small><strong>{{ podium[0] }}</strong></div>
+      <div class="pod"><small>2nd</small><strong>{{ podium[1] }}</strong></div>
+    </div>
+    <button class="pill" id="share"
+      data-text="{{ tour.name }} · {{ current.name }}&#10;1st: {{ podium[0] }}&#10;2nd: {{ podium[1] }}">Share champions card</button>
+    {% endif %}
+
+    {% if not standings %}
+      <p class="muted" style="margin-top: 24px">The draw for this level hasn't been made yet.</p>
+
+    {% elif view == 'groups' %}
+    <div class="groups">
+      {% for g, rows in standings.items() %}
+      {% set done = complete.get(g) %}
+      <div class="gcard">
+        <div class="gcard-head">Group {{ g }} <span>{{ 'Complete' if done else 'In progress' }}</span></div>
+        <table class="gt">
+          <thead><tr><th>#</th><th>Pair</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
+          <tbody>
+            {% for r in rows %}
+            <tr class="{{ 'q' if loop.index <= 2 }}">
+              <td>{{ loop.index }}</td>
+              <td class="pair">{{ r.team }}{% if loop.index <= 2 and r.p > 0 %}<span class="qb">{{ 'Q' if done else 'Q?' }}</span>{% endif %}</td>
+              <td>{{ r.p }}</td><td class="w">{{ r.w }}</td><td>{{ r.l }}</td>
+              <td>{{ r.gf }}-{{ r.ga }}</td><td>{{ '%+d'|format(r.gd) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <details class="gm">
+          <summary>Matches ({{ group_matches.get(g, [])|length }})</summary>
+          {% for m in group_matches.get(g, []) %}{{ mrow(m) }}{% endfor %}
+        </details>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="legend">Order: matches won → head-to-head (two pairs tied) → game difference → games won.
+       Q = goes through (Q? until the group is complete).</p>
+
+    {% elif view == 'live' %}
+    <div class="gcard" style="margin-top: 18px">
+      <table class="gt">
+        <thead><tr><th>#</th><th>Pair</th><th>Grp</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
+        <tbody>
+          {% for r in live_rows %}
+          <tr>
+            <td>{{ loop.index }}</td><td class="pair">{{ r.team }}</td><td>{{ r.group }}</td>
+            <td>{{ r.p }}</td><td class="w">{{ r.w }}</td><td>{{ r.l }}</td>
+            <td>{{ r.gf }}-{{ r.ga }}</td><td>{{ '%+d'|format(r.gd) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% else %}
+    <div class="bracket" style="margin-top: 18px">
+      {% for title, slots in [('Quarter-finals', ['QF1','QF2','QF3','QF4']),
+                              ('Semi-finals', ['SF1','SF2']), ('Final', ['F'])] %}
+        {% if slots[0] in ko %}
+        <div class="b-col">
+          <div class="day">{{ title }}</div>
+          {% for s in slots %}{% if ko.get(s) %}{{ mrow(ko[s]) }}{% endif %}{% endfor %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endif %}
+</div>
+
+<script>
+document.getElementById('share')?.addEventListener('click', async function (e) {
+  const text = e.currentTarget.dataset.text;
+  try {
+    if (navigator.share) { await navigator.share({ text }); }
+    else { await navigator.clipboard.writeText(text); e.currentTarget.textContent = 'Copied!'; }
+  } catch (_) {}
+});
+</script>
+{% endblock %}

@@ -1,3 +1,5 @@
+from flask import abort
+from draw import group_standings, parse_score
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
@@ -139,8 +141,8 @@ def schedule():
     to_play, played = [], []
     if tour:
         rows = fetch_all(
-            "SELECT * FROM matches WHERE tournament_id = %s "
-            "ORDER BY scheduled_at", (tour["id"],))
+    "SELECT * FROM match_details WHERE tournament_id = %s "
+    "AND scheduled_at IS NOT NULL ORDER BY scheduled_at", (tour["id"],))
         to_play = group_by_day([m for m in rows if m["status"] != "finished"])
         played = group_by_day(
             [m for m in reversed(rows) if m["status"] == "finished"])
@@ -179,6 +181,73 @@ def standing():
     return render_template("standing.html", user=session["user"],
                            active="standing", cat=cat, rows=rows,
                            updated=updated)
+
+RULES = ("Groups + knockout · 1 set to 6 · at 5-5 play to 7 · "
+         "at 6-6 tie-break (7 points) · advantage at deuce")
+LEVEL_COLORS = ["#4caf50", "#3b82f6", "#a855f7", "#f97316",
+                "#ef4444", "#14b8a6", "#ec4899"]
+
+
+@app.route("/tournament/<int:tid>")
+@login_required
+def tournament(tid):
+    rows = fetch_all("SELECT * FROM tournaments WHERE id = %s", (tid,))
+    if not rows:
+        abort(404)
+
+    levels = fetch_all(
+        "SELECT l.*, "
+        "(SELECT count(*) FROM teams t WHERE t.level_id = l.id) AS teams, "
+        "(SELECT count(*) FROM matches m WHERE m.level_id = l.id "
+        "   AND m.status = 'finished') AS done, "
+        "(SELECT count(*) FROM matches m WHERE m.level_id = l.id) AS total "
+        "FROM levels l WHERE l.tournament_id = %s ORDER BY l.sort_order", (tid,))
+    for i, l in enumerate(levels):
+        l["color"] = LEVEL_COLORS[i % len(LEVEL_COLORS)]
+
+    level_id = request.args.get("l", type=int)
+    view = request.args.get("v", "groups")
+    if view not in ("groups", "live", "ko"):
+        view = "groups"
+    current = next((l for l in levels if l["id"] == level_id), None)
+
+    ctx = dict(user=session["user"], active="schedule", tour=rows[0],
+               levels=levels, current=current, view=view, rules=RULES,
+               standings={}, group_matches={}, complete={}, ko={},
+               podium=None, live_rows=[])
+
+    if current:
+        standings = group_standings(current["id"])
+        matches = fetch_all(
+            "SELECT * FROM match_details WHERE level_id = %s "
+            "ORDER BY scheduled_at NULLS LAST, id", (current["id"],))
+        group_matches, ko = {}, {}
+        for m in matches:
+            if m["scheduled_at"]:
+                localize(m)
+            else:
+                m["time"], m["when"] = "", "Time TBC"
+            if m["stage"] == "group":
+                group_matches.setdefault(m["group_name"], []).append(m)
+            else:
+                ko[m["slot"]] = m
+
+        complete = {g: bool(ms) and all(m["status"] == "finished" for m in ms)
+                    for g, ms in group_matches.items()}
+
+        podium = None
+        f = ko.get("F")
+        if f and f["status"] == "finished" and f["team1_id"] and f["team2_id"]:
+            s1, s2, g1, g2 = parse_score(f["score"])
+            podium = ((f["team1"], f["team2"]) if (s1, g1) > (s2, g2)
+                      else (f["team2"], f["team1"]))
+
+        live_rows = sorted((r for g in standings.values() for r in g),
+                           key=lambda r: (-r["w"], -r["gd"], -r["gf"]))
+        ctx.update(standings=standings, group_matches=group_matches,
+                   complete=complete, ko=ko, podium=podium, live_rows=live_rows)
+
+    return render_template("tournament.html", **ctx)
 
 
 @app.route("/logout")
