@@ -1,0 +1,27 @@
+<div data-width="720">
+{% set tab = 'results' %}{% include "_popup_tabs.html" %}
+<h2>{{ tour.name }} · Results</h2>
+<p class="res-sub">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</p>
+{% if levels %}
+<div class="res-list">
+  {% for l in levels %}
+  <button class="res-lvl" type="button" style="--dot: {{ l.color }}"
+          data-popup="{{ url_for('results', tid=tour.id, l=l.id) }}">
+    <h3><i></i>{{ l.name }}<small>{{ l.done }}/{{ l.total }} played</small></h3>
+    {% if l.podium %}
+      <div class="res-line gold"><b>1st</b>{{ l.podium[0] }}</div>
+      <div class="res-line"><b>2nd</b>{{ l.podium[1] }}</div>
+    {% elif l.leaders %}
+      {% for g, team in l.leaders %}<div class="res-line"><b>Grp {{ g }}</b>{{ team }}</div>{% endfor %}
+      <div class="res-note">Group leaders · final not played yet</div>
+    {% else %}
+      <div class="res-note">Draw not made yet</div>
+    {% endif %}
+  </button>
+  {% endfor %}
+</div>
+{% else %}
+<p class="res-sub">No levels have been added to this tournament yet.</p>
+{% endif %}
+<a class="res-more" href="{{ url_for('tournament', tid=tour.id) }}">Full standings →</a>
+</div>

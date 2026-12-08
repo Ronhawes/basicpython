@@ -1,0 +1,7 @@
+<div class="pop-tabs">
+  <button type="button" class="{{ 'active' if tab == 'results' }}" data-popup="{{ url_for('results', tid=tour.id) }}">Results</button>
+  <button type="button" class="{{ 'active' if tab == 'schedule' }}" data-popup="{{ url_for('popup_schedule', tid=tour.id) }}">Schedule</button>
+  {% if registration_open(tour) or tab == 'register' %}
+  <button type="button" class="{{ 'active' if tab == 'register' }}" data-popup="{{ url_for('popup_register', tid=tour.id) }}">Register</button>
+  {% endif %}
+</div>

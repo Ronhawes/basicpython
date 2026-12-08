@@ -71,6 +71,28 @@ def create_table():
     run("ALTER TABLE app_users ENABLE ROW LEVEL SECURITY")
 
 
+def create_registrations_table():
+    run("""
+        CREATE TABLE IF NOT EXISTS registrations (
+            id SERIAL PRIMARY KEY,
+            tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+            level_name TEXT NOT NULL,
+            full_name TEXT NOT NULL,
+            contact TEXT NOT NULL,
+            tshirt_size TEXT NOT NULL,
+            partner_name TEXT NOT NULL,
+            partner_contact TEXT NOT NULL,
+            partner_tshirt_size TEXT NOT NULL,
+            payment_ref TEXT NOT NULL,
+            consent BOOLEAN NOT NULL,
+            user_email TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    # blocks access through Supabase's web API
+    run("ALTER TABLE registrations ENABLE ROW LEVEL SECURITY")
+
+
 def add_user(username, password):
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
     run("INSERT INTO app_users (username, password_hash) VALUES (%s, %s)",

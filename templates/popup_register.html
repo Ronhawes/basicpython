@@ -1,0 +1,57 @@
+{% macro select(name, options, placeholder) %}
+<select name="{{ name }}" required>
+  <option value="" disabled {{ 'selected' if not form[name] }}>{{ placeholder }}</option>
+  {% for o in options %}<option {{ 'selected' if form[name] == o }}>{{ o }}</option>{% endfor %}
+</select>
+{% endmacro %}
+<div data-width="600">
+{% set tab = 'register' %}{% include "_popup_tabs.html" %}
+<h2>{{ tour.name }} · Register</h2>
+<p class="res-sub">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</p>
+
+{% if done %}
+  <div class="reg-done">
+    <i class="fa-solid fa-circle-check"></i>
+    <h3>You're registered!</h3>
+    <p>{{ form.full_name }} &amp; {{ form.partner_name }} · {{ form.level_name }}</p>
+    <p class="muted">We'll check your payment and contact you on {{ form.contact }} if anything is missing.</p>
+  </div>
+{% elif not registration_open(tour) %}
+  <p class="res-sub">Registration for this tournament is closed.</p>
+{% else %}
+  <div class="reg-info">
+    <div><small>Registration fee</small><strong>{{ tour.entry_fee or 'To be announced' }}</strong><span>per player</span></div>
+    <div><small>Coaches</small><strong>Level 4+ &amp; Mixed Advanced</strong><span>Coaches may only play in these categories</span></div>
+  </div>
+
+  <form class="reg-form" method="post" action="{{ url_for('popup_register', tid=tour.id) }}"
+        data-popup-form="{{ url_for('popup_register', tid=tour.id) }}">
+    {% for e in errors %}<div class="auth-err">{{ e }}</div>{% endfor %}
+
+    <h3>You</h3>
+    <div class="reg-grid">
+      <label class="full">Full name<input name="full_name" value="{{ form.full_name }}" autocomplete="name" maxlength="120" required></label>
+      <label>Contact<input name="contact" type="tel" value="{{ form.contact }}" placeholder="0712 345 678" autocomplete="tel" required></label>
+      <label>T-shirt size{{ select('tshirt_size', sizes, 'Choose size') }}</label>
+      <label class="full">Level playing{{ select('level_name', levels, 'Choose a level') }}</label>
+    </div>
+
+    <h3>Your partner</h3>
+    <div class="reg-grid">
+      <label class="full">Partner's name<input name="partner_name" value="{{ form.partner_name }}" maxlength="120" required></label>
+      <label>Partner's contact<input name="partner_contact" type="tel" value="{{ form.partner_contact }}" placeholder="0712 345 678" required></label>
+      <label>Partner's T-shirt size{{ select('partner_tshirt_size', sizes, 'Choose size') }}</label>
+    </div>
+
+    <h3>Payment</h3>
+    <label>Payment confirmation (M-Pesa code)<input name="payment_ref" value="{{ form.payment_ref }}" placeholder="e.g. SLK4H7XQ2P" maxlength="40" required></label>
+
+    <label class="reg-consent">
+      <input type="checkbox" name="consent" value="1" required>
+      <span>I agree that PadelHuz may store the details above and use them to organise this tournament: draws, schedules, results and contacting us about the event. Names and results may be shown publicly on the site. Contact details are never published or shared with third parties.</span>
+    </label>
+
+    <button class="go" type="submit">Register</button>
+  </form>
+{% endif %}
+</div>

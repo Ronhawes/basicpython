@@ -15,6 +15,7 @@
 </div>
 {% endmacro %}
 
+<div class="tour-page"{% if tour.hero_image_url or tour.image_url %} style="--page-img: url('{{ tour.hero_image_url or tour.image_url }}')"{% endif %}>
 <div class="wrap tour">
   <a class="pill" href="{{ url_for('tournament', tid=tour.id) }}">← All levels</a>
 
@@ -74,7 +75,7 @@
       <div class="gcard">
         <div class="gcard-head">Group {{ g }} <span>{{ 'Complete' if done else 'In progress' }}</span></div>
         <table class="gt">
-          <thead><tr><th>#</th><th>Pair</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
+          <thead><tr><th>#</th><th>Pair</th><th>P</th><th class="w">W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
           <tbody>
             {% for r in rows %}
             <tr class="{{ 'q' if r.q }}">
@@ -101,7 +102,7 @@
     {% elif view == 'live' %}
     <div class="gcard" style="margin-top: 18px">
       <table class="gt">
-        <thead><tr><th>#</th><th>Pair</th><th>Grp</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
+        <thead><tr><th>#</th><th>Pair</th><th>Grp</th><th>P</th><th class="w">W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
         <tbody>
           {% for r in live_rows %}
           <tr>
@@ -129,6 +130,7 @@
     </div>
     {% endif %}
   {% endif %}
+</div>
 </div>
 
 <script>

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 
 {% macro poster(t, badge) %}
-<a class="poster" href="{{ url_for('schedule', t=t.id) }}">
+<a class="poster" href="{{ url_for('schedule', t=t.id) }}"
+   data-popup="{{ url_for('results', tid=t.id) if t.end_date < today else url_for('popup_schedule', tid=t.id) }}">
   {% if t.image_url %}
     <img src="{{ t.image_url }}" alt="{{ t.name }}" loading="lazy">
   {% else %}
@@ -11,6 +12,7 @@
   <div class="poster-info">
     <strong>{{ t.name }}</strong>
     <small>{{ t.venue or '' }}</small>
+    {% if registration_open(t) %}<span class="poster-reg" role="button" tabindex="0" data-popup="{{ url_for('popup_register', tid=t.id) }}">Register</span>{% endif %}
   </div>
 </a>
 {% endmacro %}
@@ -29,7 +31,8 @@
     <div class="meta">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</div>
     <div class="buttons">
       {% if phase == 'live' %}<a class="btn primary" href="{{ url_for('now') }}">▶ Live Now</a>{% endif %}
-      <a class="btn {{ '' if phase == 'live' else 'primary' }}" href="{{ url_for('schedule') }}">Schedule</a>
+      <a class="btn {{ '' if phase == 'live' or registration_open(tour) else 'primary' }}" href="{{ url_for('schedule') }}">Schedule</a>
+      {% if registration_open(tour) %}<a class="btn primary" href="{{ url_for('popup_register', tid=tour.id) }}" data-popup="{{ url_for('popup_register', tid=tour.id) }}">Register</a>{% endif %}
     </div>
   {% else %}
     <div class="tag">PADELHUZ</div>
@@ -38,9 +41,13 @@
   {% endif %}
 
   <div class="tiles">
-    <a class="tile" href="{{ url_for('schedule') }}">Schedule</a>
-    <a class="tile" href="{{ url_for('now') }}">Now Playing</a>
-    <a class="tile" href="{{ url_for('standing') }}">Standing</a>
+    {% if tour %}
+    <a class="tile" href="{{ url_for('schedule') }}" data-popup="{{ url_for('popup_schedule', tid=tour.id) }}">Schedule</a>
+    {% endif %}
+    <a class="tile" href="{{ url_for('now') }}" data-popup="{{ url_for('popup_now') }}">Now Playing</a>
+    {% if tour %}
+    <a class="tile" href="{{ url_for('tournament', tid=tour.id) }}" data-popup="{{ url_for('results', tid=tour.id) }}">Results</a>
+    {% endif %}
   </div>
 </section>
 
@@ -67,4 +74,168 @@
     {% endif %}
   </section>
 </div>
+
+<section class="community" id="comments">
+  <div class="share-bar">
+    <div class="share-brand">
+      <span class="share-logo">PH</span>
+      <div><strong>Share PadelHuz</strong><small>with your friends</small></div>
+    </div>
+    <button class="sbtn wa" type="button" data-share="whatsapp"><i class="fa-brands fa-whatsapp"></i> Share</button>
+    <button class="sbtn x" type="button" data-share="x"><i class="fa-brands fa-x-twitter"></i> Share</button>
+    <button class="sbtn ig" type="button" data-share="instagram"><i class="fa-brands fa-instagram"></i> Share</button>
+    <button class="sbtn tg" type="button" data-share="telegram"><i class="fa-brands fa-telegram"></i> Share</button>
+    <button class="sbtn more" type="button" data-share="native" aria-label="Share"><i class="fa-solid fa-share-nodes"></i></button>
+  </div>
+
+  <div class="panel">
+    <div class="mascot">
+      <div class="frame"><img src="{{ url_for('static', filename=fan) }}" alt="PadelHuz mascot playing padel"></div>
+    </div>
+
+    <div class="comments">
+      <div class="c-head">
+        <span class="c-tab">Newest Comments</span>
+        <label class="c-toggle">Hide Comments <input type="checkbox" id="hideC"><span></span></label>
+      </div>
+      <div id="cBody">
+        {% if user %}
+        <form class="c-form" method="post" action="{{ url_for('comment') }}">
+          <textarea name="body" maxlength="280" required placeholder="Say something about the tournaments..."></textarea>
+          <button type="submit">Post</button>
+        </form>
+        {% else %}
+        <p class="c-login"><a href="#" data-open-auth="login">Log in</a> to leave a comment.</p>
+        {% endif %}
+
+        <div class="c-row">
+          {% for c in comments %}
+          <div class="c-card">
+            <div class="c-user">
+              <span class="c-av">{{ c.name[:2]|upper }}</span>
+              <div><strong>{{ c.name }}</strong><small>{{ ago(c.created_at) }}</small></div>
+            </div>
+            <div class="c-body">“{{ c.body }}”</div>
+          </div>
+          {% else %}
+          <p class="muted">No comments yet. Be the first!</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  const url = location.origin + '/';
+  const text = 'Follow padel tournaments, schedules and KPF rankings on PadelHuz';
+  const enc = encodeURIComponent;
+  const links = {
+    whatsapp: 'https://wa.me/?text=' + enc(text + ' ' + url),
+    x: 'https://twitter.com/intent/tweet?text=' + enc(text) + '&url=' + enc(url),
+    telegram: 'https://t.me/share/url?url=' + enc(url) + '&text=' + enc(text)
+  };
+  const toast = function (msg) {
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 3000);
+  };
+  document.querySelectorAll('[data-share]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      const k = b.dataset.share;
+      if (links[k]) { window.open(links[k], '_blank', 'noopener'); return; }
+      try {                                    // Instagram and the round button
+        if (navigator.share) { await navigator.share({ title: 'PadelHuz', text: text, url: url }); return; }
+        await navigator.clipboard.writeText(url);
+        if (k === 'instagram') {
+          toast('Link copied. Paste it in Instagram.');
+          window.open('https://www.instagram.com/', '_blank', 'noopener');
+        } else { toast('Link copied'); }
+      } catch (_) {}
+    });
+  });
+  const hide = document.getElementById('hideC'), body = document.getElementById('cBody');
+  hide.addEventListener('change', function () { body.hidden = hide.checked; });
+})();
+</script>
+
+<div class="modal" id="popModal" hidden>
+  <div class="auth results">
+    <button class="modal-x" type="button" aria-label="Close">✕</button>
+    <div id="popBody"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const modal = document.getElementById('popModal');
+  const box = modal.querySelector('.auth.results');
+  const body = document.getElementById('popBody');
+  const cache = {};
+  let want = null;  // only the last thing clicked gets shown
+  const hide = function () { modal.hidden = true; document.body.style.overflow = ''; };
+
+  async function load(src) {
+    want = src;
+    const fresh = src.indexOf('/popup/now') === 0;  // live scores: always reload
+    if (fresh || !cache[src]) {
+      body.innerHTML = '<p class="res-sub">Loading…</p>';
+      try {
+        const r = await fetch(src);
+        if (!r.ok) throw new Error(r.status);
+        cache[src] = await r.text();
+      } catch (_) {
+        if (want !== src) return;
+        body.innerHTML = '<p class="res-sub">Couldn\'t load this. Try again.</p>';
+        return;
+      }
+    }
+    if (want !== src) return;
+    body.innerHTML = cache[src];
+    const w = body.querySelector('[data-width]');
+    box.style.maxWidth = (w ? w.dataset.width : 720) + 'px';
+    box.scrollTop = 0;
+  }
+
+  // tiles, posters and links inside the box all open in the box
+  document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-popup]');
+    if (!el || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    load(el.dataset.popup);
+  });
+  // forms inside the box (registration) send in the background
+  body.addEventListener('submit', async function (e) {
+    const f = e.target.closest('form[data-popup-form]');
+    if (!f) return;
+    e.preventDefault();
+    const btn = f.querySelector('[type=submit]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+    const src = f.dataset.popupForm;
+    try {
+      const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
+      const html = await r.text();
+      delete cache[src];
+      if (want !== src) return;
+      body.innerHTML = html;
+      box.scrollTop = 0;
+    } catch (_) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Register'; }
+      alert('Couldn\'t send. Check your connection and try again.');
+    }
+  });
+  modal.addEventListener('click', function (e) { if (e.target === modal) hide(); });
+  modal.querySelector('.modal-x').addEventListener('click', hide);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') hide();
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-popup]')) {
+      e.preventDefault(); e.target.click();
+    }
+  });
+})();
+</script>
 {% endblock %}

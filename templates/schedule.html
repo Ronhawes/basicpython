@@ -1,28 +1,8 @@
 {% extends "base.html" %}
+{% from "_matches.html" import match_list %}
 {% block content %}
+<div class="tour-page"{% if tour and (tour.hero_image_url or tour.image_url) %} style="--page-img: url('{{ tour.hero_image_url or tour.image_url }}')"{% endif %}>
 <div class="wrap">
-  {% macro match_list(groups, empty) %}
-    {% for day, items in groups %}
-      <div class="day">{{ day.strftime('%A %d %B') }}</div>
-      {% for m in items %}
-      <div class="match">
-        <div class="m-time">{{ m.time }}</div>
-        <div class="m-info">
-          <div class="m-teams">{{ m.team1 }} <span>vs</span> {{ m.team2 }}</div>
-          <div class="m-sub">{{ m.category }}{% if m.round %} · {{ m.round }}{% endif %}{% if m.court %} · {{ m.court }}{% endif %}</div>
-        </div>
-        <div>
-          {% if m.status == 'finished' %}<span class="score">{{ m.score or '—' }}</span>
-          {% elif m.status == 'live' %}<span class="badge live">LIVE</span>
-          {% else %}<span class="badge">Upcoming</span>{% endif %}
-        </div>
-      </div>
-      {% endfor %}
-    {% else %}
-      <p class="muted">{{ empty }}</p>
-    {% endfor %}
-  {% endmacro %}
-
   {% if tour %}
     <h1>{{ tour.name }}</h1>
     <p class="sub">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</p>
@@ -34,5 +14,6 @@
     <h1>Schedule</h1>
     <p class="muted">No tournament scheduled yet.</p>
   {% endif %}
+</div>
 </div>
 {% endblock %}

@@ -14,8 +14,8 @@ from authlib.integrations.flask_client import OAuth
 from flask import (Flask, abort, flash, redirect, render_template, request,
                    session, url_for)
 from db import (check_login_email, create_user, fetch_all, get_user,
-                google_user)
-from draw import group_standings, score_winner
+                google_user, run)
+from draw import group_standings, score_winner, tournament_standings
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECRET_KEY"]
@@ -34,6 +34,12 @@ oauth.register(
 
 RULES = ("Groups + knockout · 1 set to 6 · at 5-5 play to 7 · "
          "at 6-6 tie-break (7 points) · advantage at deuce")
+# used when a tournament has no levels in the database yet
+DEFAULT_LEVELS = ["Level 2.5 - 2.9", "Level 3 - 3.4", "Level 3.5 - 3.9",
+                  "Level 4 - 4.4", "Level 4.5+", "Mixed Intermediate Advanced",
+                  "Ladies Combo"]
+TSHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"]
+PHONE_RE = re.compile(r"^\+?[\d\s-]{9,16}$")
 LEVEL_COLORS = ["#4caf50", "#3b82f6", "#a855f7", "#f97316",
                 "#ef4444", "#14b8a6", "#ec4899"]
 
@@ -54,6 +60,29 @@ def fmt_range(s, e):
 app.jinja_env.globals["fmt_range"] = fmt_range
 
 
+def ago(dt):
+    s = int((datetime.now(dt.tzinfo) - dt).total_seconds())
+    if s < 60:
+        return "just now"
+    m = s // 60
+    if m < 60:
+        return f"{m}m ago"
+    h = m // 60
+    if h < 24:
+        return f"{h}h ago"
+    return f"{h // 24}d ago"
+
+
+app.jinja_env.globals["ago"] = ago
+
+
+def registration_open(tour):
+    return bool(tour) and tour["start_date"] > today()
+
+
+app.jinja_env.globals["registration_open"] = registration_open
+
+
 @app.context_processor
 def inject_globals():
     args = {k: v for k, v in request.args.items() if k != "auth"}
@@ -61,7 +90,8 @@ def inject_globals():
     auth = request.args.get("auth")
     return dict(user=session.get("user"),
                 current_url=request.path + ("?" + qs if qs else ""),
-                auth_open=auth if auth in ("login", "signup") else "")
+                auth_open=auth if auth in ("login", "signup") else "",
+                year=today().year)
 
 
 def safe_next(url):
@@ -103,6 +133,18 @@ def localize(m):
     m["when"] = local.strftime("%a %d %b, %H:%M")
     m["day"] = local.date()
     return m
+
+
+def final_podium(f):
+    """(winner, runner-up) names from a finished final, else None."""
+    if not f or f["status"] != "finished" or not (f["team1_id"] and f["team2_id"]):
+        return None
+    w = score_winner(f["score"])
+    if w == 1:
+        return f["team1"], f["team2"]
+    if w == 2:
+        return f["team2"], f["team1"]
+    return None
 
 
 def group_by_day(matches):
@@ -247,9 +289,30 @@ def dashboard():
     past = fetch_all(
         "SELECT * FROM tournaments WHERE end_date < %s "
         "ORDER BY end_date DESC LIMIT 12", (today(),))
+    comments = fetch_all(
+        "SELECT name, body, created_at FROM comments "
+        "ORDER BY created_at DESC LIMIT 20")
+    fan = "hero.jpeg"  # picture in the comments section
     return render_template("dashboard.html", active="home", tour=tour,
                            phase=phase, days_until=days_until,
-                           upcoming=upcoming, past=past)
+                           upcoming=upcoming, past=past, comments=comments,
+                           fan=fan, today=today())
+
+
+@app.post("/comment")
+def comment():
+    email = session.get("email")
+    if not email:
+        return redirect(url_for("dashboard", auth="login"))
+    body = " ".join(request.form.get("body", "").split())[:280]
+    if body:
+        recent = fetch_all(
+            "SELECT 1 FROM comments WHERE user_email = %s "
+            "AND created_at > now() - interval '15 seconds'", (email,))
+        if not recent:  # one comment per 15 seconds
+            run("INSERT INTO comments (user_email, name, body) VALUES (%s, %s, %s)",
+                (email, session.get("user") or "Fan", body))
+    return redirect(url_for("dashboard") + "#comments")
 
 
 @app.route("/dashboard")
@@ -267,20 +330,23 @@ def schedule():
     if tour is None:
         tour, _ = get_featured()
 
-    to_play, played = [], []
-    if tour:
-        rows = fetch_all(
-            "SELECT * FROM match_details WHERE tournament_id = %s "
-            "AND scheduled_at IS NOT NULL ORDER BY scheduled_at", (tour["id"],))
-        to_play = group_by_day([m for m in rows if m["status"] != "finished"])
-        played = group_by_day(
-            [m for m in reversed(rows) if m["status"] == "finished"])
+    to_play, played = schedule_data(tour)
     return render_template("schedule.html", active="schedule", tour=tour,
                            to_play=to_play, played=played)
 
 
-@app.route("/now")
-def now():
+def schedule_data(tour):
+    """(matches to play, matches played), each grouped by day."""
+    if not tour:
+        return [], []
+    rows = fetch_all(
+        "SELECT * FROM match_details WHERE tournament_id = %s "
+        "AND scheduled_at IS NOT NULL ORDER BY scheduled_at", (tour["id"],))
+    return (group_by_day([m for m in rows if m["status"] != "finished"]),
+            group_by_day([m for m in reversed(rows) if m["status"] == "finished"]))
+
+
+def now_data():
     live = fetch_all(
         "SELECT m.*, t.name AS tournament FROM match_details m "
         "JOIN tournaments t ON t.id = m.tournament_id "
@@ -293,7 +359,31 @@ def now():
     for m in live + coming:
         if m["scheduled_at"]:
             localize(m)
-    return render_template("now.html", active="now", live=live, coming=coming)
+    return live, coming
+
+
+@app.route("/now")
+def now():
+    live, coming = now_data()
+    tour, _ = get_featured()
+    return render_template("now.html", active="now", live=live, coming=coming,
+                           tour=tour)
+
+
+@app.route("/popup/schedule/<int:tid>")
+def popup_schedule(tid):
+    rows = fetch_all("SELECT * FROM tournaments WHERE id = %s", (tid,))
+    if not rows:
+        abort(404)
+    to_play, played = schedule_data(rows[0])
+    return render_template("popup_schedule.html", tour=rows[0],
+                           to_play=to_play, played=played)
+
+
+@app.route("/popup/now")
+def popup_now():
+    live, coming = now_data()
+    return render_template("popup_now.html", live=live, coming=coming)
 
 
 @app.route("/standing")
@@ -307,6 +397,59 @@ def standing():
     updated = max((r["updated_on"] for r in rows), default=None)
     return render_template("standing.html", active="standing", cat=cat,
                            rows=rows, updated=updated)
+
+
+@app.route("/results/<int:tid>")
+def results(tid):
+    """Results for one tournament, loaded into the home page's Results popup."""
+    rows = fetch_all("SELECT * FROM tournaments WHERE id = %s", (tid,))
+    if not rows:
+        abort(404)
+    lid = request.args.get("l", type=int)
+    if lid:
+        return results_level(rows[0], lid)
+    levels = fetch_all(
+        "SELECT l.id, l.name, "
+        "(SELECT count(*) FROM matches m WHERE m.level_id = l.id "
+        "   AND m.status = 'finished') AS done, "
+        "(SELECT count(*) FROM matches m WHERE m.level_id = l.id) AS total "
+        "FROM levels l WHERE l.tournament_id = %s ORDER BY l.sort_order", (tid,))
+    finals = {m["level_id"]: m for m in fetch_all(
+        "SELECT * FROM match_details WHERE tournament_id = %s AND slot = 'F'",
+        (tid,))}
+    need = any(not final_podium(finals.get(l["id"])) for l in levels)
+    all_st = tournament_standings(tid) if need else {}
+    for i, l in enumerate(levels):
+        l["color"] = LEVEL_COLORS[i % len(LEVEL_COLORS)]
+        l["podium"] = final_podium(finals.get(l["id"]))
+        l["leaders"] = [] if l["podium"] else [
+            (g, rs[0]["team"]) for g, rs in all_st.get(l["id"], {}).items() if rs]
+    return render_template("results.html", tour=rows[0], levels=levels)
+
+
+KO_ROUNDS = [("Round of 16", "R16-"), ("Quarter-finals", "QF"),
+             ("Semi-finals", "SF"), ("Final", "F")]
+
+
+def results_level(tour, lid):
+    """One level's podium, group tables and knockout results, for the popup."""
+    lv = fetch_all("SELECT id, name FROM levels WHERE id = %s AND tournament_id = %s",
+                   (lid, tour["id"]))
+    if not lv:
+        abort(404)
+    ko = fetch_all(
+        "SELECT * FROM match_details WHERE level_id = %s AND stage <> 'group' "
+        "AND team1_id IS NOT NULL AND team2_id IS NOT NULL ORDER BY id", (lid,))
+    rounds = []
+    for title, prefix in KO_ROUNDS:
+        ms = [m for m in ko if (m["slot"] == "F" if prefix == "F"
+                                else (m["slot"] or "").startswith(prefix))]
+        if ms:
+            rounds.append((title, ms))
+    final = next((m for m in ko if m["slot"] == "F"), None)
+    return render_template("results_level.html", tour=tour, level=lv[0],
+                           standings=group_standings(lid), rounds=rounds,
+                           podium=final_podium(final))
 
 
 @app.route("/tournament/<int:tid>")
@@ -357,14 +500,7 @@ def tournament(tid):
             complete[g] = (all(r.get("imported") for r in grp_rows) or
                            (bool(ms) and all(m["status"] == "finished" for m in ms)))
 
-        podium = None
-        f = ko.get("F")
-        if f and f["status"] == "finished" and f["team1_id"] and f["team2_id"]:
-            w = score_winner(f["score"])
-            if w == 1:
-                podium = (f["team1"], f["team2"])
-            elif w == 2:
-                podium = (f["team2"], f["team1"])
+        podium = final_podium(ko.get("F"))
 
         live_rows = sorted((r for g in standings.values() for r in g),
                            key=lambda r: (-r["w"], -r["gd"], -r["gf"]))
@@ -372,6 +508,68 @@ def tournament(tid):
                    complete=complete, ko=ko, podium=podium, live_rows=live_rows)
 
     return render_template("tournament.html", **ctx)
+
+
+# ---------- registration ----------
+REG_FIELDS = ("full_name", "contact", "tshirt_size", "level_name",
+              "partner_name", "partner_contact", "partner_tshirt_size",
+              "payment_ref")
+
+
+def level_names(tid):
+    rows = fetch_all("SELECT name FROM levels WHERE tournament_id = %s "
+                     "ORDER BY sort_order", (tid,))
+    return [r["name"] for r in rows] or DEFAULT_LEVELS
+
+
+@app.route("/popup/register/<int:tid>", methods=["GET", "POST"])
+def popup_register(tid):
+    rows = fetch_all("SELECT * FROM tournaments WHERE id = %s", (tid,))
+    if not rows:
+        abort(404)
+    tour = rows[0]
+    levels = level_names(tid)
+    form = {k: " ".join(request.form.get(k, "").split())[:120] for k in REG_FIELDS}
+    if request.method == "GET" and session.get("user"):
+        form["full_name"] = session["user"]
+    ctx = dict(tour=tour, levels=levels, sizes=TSHIRT_SIZES, form=form,
+               errors=[], done=False)
+    if request.method == "GET" or not registration_open(tour):
+        return render_template("popup_register.html", **ctx)
+
+    errors = []
+    if not all(form.values()):
+        errors.append("Please fill in every field.")
+    if form["level_name"] and form["level_name"] not in levels:
+        errors.append("Choose a level from the list.")
+    for k in ("tshirt_size", "partner_tshirt_size"):
+        if form[k] and form[k] not in TSHIRT_SIZES:
+            errors.append("Choose a T-shirt size from the list.")
+            break
+    for k in ("contact", "partner_contact"):
+        if form[k] and not PHONE_RE.match(form[k]):
+            errors.append("Enter phone numbers like 0712 345 678 or +254 712 345 678.")
+            break
+    if not request.form.get("consent"):
+        errors.append("You need to accept the data consent to register.")
+    if not errors and fetch_all(
+            "SELECT 1 FROM registrations WHERE tournament_id = %s "
+            "AND level_name = %s AND contact = %s",
+            (tid, form["level_name"], form["contact"])):
+        errors.append("This contact is already registered for this level.")
+    if errors:
+        ctx["errors"] = errors
+        return render_template("popup_register.html", **ctx), 400
+
+    run("INSERT INTO registrations (tournament_id, level_name, full_name, contact, "
+        "tshirt_size, partner_name, partner_contact, partner_tshirt_size, "
+        "payment_ref, consent, user_email) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, true, %s)",
+        (tid, form["level_name"], form["full_name"], form["contact"],
+         form["tshirt_size"], form["partner_name"], form["partner_contact"],
+         form["partner_tshirt_size"], form["payment_ref"], session.get("email")))
+    ctx["done"] = True
+    return render_template("popup_register.html", **ctx)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,55 @@
+{% set n = standings|length %}
+<div data-width="{{ 460 if n <= 1 else 760 if n == 2 else 1080 }}">
+<button class="res-back" type="button" data-popup="{{ url_for('results', tid=tour.id) }}">← All levels</button>
+<h2>{{ level.name }}</h2>
+<p class="res-sub">{{ tour.name }} · {{ fmt_range(tour.start_date, tour.end_date) }}</p>
+
+{% if podium %}
+<div class="res-podium">
+  <div class="res-pod gold"><small>1st</small>{{ podium[0] }}</div>
+  <div class="res-pod"><small>2nd</small>{{ podium[1] }}</div>
+</div>
+{% endif %}
+
+{% if standings %}
+<div class="res-groups">
+  {% for g, rows in standings.items() %}
+  <div class="res-grp">
+    <div class="res-grp-head">Group {{ g }}</div>
+    <table class="res-t">
+      <thead><tr><th>#</th><th>Pair</th><th>P</th><th class="w">W</th><th>L</th><th>+/-</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr class="{{ 'q' if r.q }}">
+          <td>{{ loop.index }}</td>
+          <td class="pair">{{ r.team }}{% if r.q and r.p > 0 %}<span class="qb">Q</span>{% endif %}</td>
+          <td>{{ r.p }}</td><td class="w">{{ r.w }}</td><td>{{ r.l }}</td>
+          <td>{{ '%+d'|format(r.gd) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="res-sub">The draw for this level hasn't been made yet.</p>
+{% endif %}
+
+{% if rounds %}
+<div class="res-ko">
+  {% for title, ms in rounds %}
+  <div class="res-round">
+    <div class="res-round-title">{{ title }}</div>
+    {% for m in ms %}
+    <div class="res-km">
+      <span>{{ m.team1 }}</span>
+      <b>{{ m.score if m.status == 'finished' else ('LIVE' if m.status == 'live' else 'vs') }}</b>
+      <span>{{ m.team2 }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+</div>

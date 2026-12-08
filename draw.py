@@ -130,7 +130,32 @@ def group_standings(level_id):
     imp = {r["team_id"]: r for r in fetch_all(
         "SELECT i.* FROM imported_standings i JOIN teams t ON t.id = i.team_id "
         "WHERE t.level_id=%s", (level_id,))}
+    return standings_from(teams, done, imp)
 
+
+def tournament_standings(tournament_id):
+    """{level_id: group_standings(level_id)} for a whole tournament in 3 queries."""
+    teams = fetch_all(
+        "SELECT t.id, t.player1, t.player2, t.group_name, t.level_id FROM teams t "
+        "JOIN levels l ON l.id = t.level_id "
+        "WHERE l.tournament_id=%s AND t.group_name IS NOT NULL", (tournament_id,))
+    done = fetch_all(
+        "SELECT team1_id, team2_id, score, group_name, level_id FROM matches "
+        "WHERE tournament_id=%s AND stage='group' AND status='finished'",
+        (tournament_id,))
+    imp = {r["team_id"]: r for r in fetch_all(
+        "SELECT i.* FROM imported_standings i JOIN teams t ON t.id = i.team_id "
+        "JOIN levels l ON l.id = t.level_id WHERE l.tournament_id=%s",
+        (tournament_id,))}
+    out = {}
+    for lid in {t["level_id"] for t in teams}:
+        out[lid] = standings_from([t for t in teams if t["level_id"] == lid],
+                                  [m for m in done if m["level_id"] == lid], imp)
+    return out
+
+
+def standings_from(teams, done, imp):
+    """Builds the group tables from already-fetched rows."""
     table = {t["id"]: {"id": t["id"], "group": t["group_name"],
                        "team": f'{t["player1"]} / {t["player2"]}',
                        "p": 0, "w": 0, "l": 0, "gf": 0, "ga": 0}

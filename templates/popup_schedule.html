@@ -1,0 +1,13 @@
+{% from "_matches.html" import match_list %}
+<div data-width="760">
+{% set tab = 'schedule' %}{% include "_popup_tabs.html" %}
+<h2>{{ tour.name }} · Schedule</h2>
+<p class="res-sub">{{ fmt_range(tour.start_date, tour.end_date) }}{% if tour.venue %} · {{ tour.venue }}{% endif %}</p>
+{% if tour.description and not (to_play or played) %}<p class="pop-desc">{{ tour.description }}</p>{% endif %}
+<div class="pop-sec">
+  <h3>Matches to be played</h3>
+  {{ match_list(to_play, "No upcoming matches scheduled yet.") }}
+  <h3>Matches played</h3>
+  {{ match_list(played, "No results yet.") }}
+</div>
+</div>
