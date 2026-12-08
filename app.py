@@ -351,8 +351,11 @@ def tournament(tid):
             else:
                 ko[m["slot"]] = m
 
-        complete = {g: bool(ms) and all(m["status"] == "finished" for m in ms)
-                    for g, ms in group_matches.items()}
+        complete = {}
+        for g, grp_rows in standings.items():
+            ms = group_matches.get(g, [])
+            complete[g] = (all(r.get("imported") for r in grp_rows) or
+                           (bool(ms) and all(m["status"] == "finished" for m in ms)))
 
         podium = None
         f = ko.get("F")

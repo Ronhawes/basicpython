@@ -118,14 +118,18 @@ def _rank(rows, done):
 
 
 def group_standings(level_id):
-    """{'A': [rows, best first], ...} with p, w, l, gf, ga, gd per pair.
-    Order: wins, head-to-head (two pairs tied), game difference, games won."""
+    """{'A': [rows, best first], ...}. Groups with played matches are calculated
+    (wins, head-to-head, game difference, games won). Groups with only an imported
+    table use that table as it was given."""
     teams = fetch_all(
         "SELECT id, player1, player2, group_name FROM teams "
         "WHERE level_id=%s AND group_name IS NOT NULL", (level_id,))
     done = fetch_all(
         "SELECT team1_id, team2_id, score, group_name FROM matches "
         "WHERE level_id=%s AND stage='group' AND status='finished'", (level_id,))
+    imp = {r["team_id"]: r for r in fetch_all(
+        "SELECT i.* FROM imported_standings i JOIN teams t ON t.id = i.team_id "
+        "WHERE t.level_id=%s", (level_id,))}
 
     table = {t["id"]: {"id": t["id"], "group": t["group_name"],
                        "team": f'{t["player1"]} / {t["player2"]}',
@@ -148,8 +152,23 @@ def group_standings(level_id):
         r["gd"] = r["gf"] - r["ga"]
         by_group.setdefault(r["group"], []).append(r)
 
-    return {g: _rank(by_group[g], [m for m in done if m["group_name"] == g])
-            for g in sorted(by_group)}
+    result = {}
+    for g in sorted(by_group):
+        rows = by_group[g]
+        if not any(r["p"] for r in rows) and all(r["id"] in imp for r in rows):
+            out = []
+            for r in sorted(rows, key=lambda r: imp[r["id"]]["pos"]):
+                i = imp[r["id"]]
+                r.update(p=i["p"], w=i["w"], l=i["l"], gf=i["gf"], ga=i["ga"],
+                         gd=i["gf"] - i["ga"], q=i["qualified"], imported=True)
+                out.append(r)
+            result[g] = out
+        else:
+            ranked = _rank(rows, [m for m in done if m["group_name"] == g])
+            for idx, r in enumerate(ranked):
+                r["q"] = idx < 2
+            result[g] = ranked
+    return result
 
 
 def fill_knockouts(level_id):

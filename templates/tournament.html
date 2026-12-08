@@ -77,19 +77,21 @@
           <thead><tr><th>#</th><th>Pair</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/-</th></tr></thead>
           <tbody>
             {% for r in rows %}
-            <tr class="{{ 'q' if loop.index <= 2 }}">
+            <tr class="{{ 'q' if r.q }}">
               <td>{{ loop.index }}</td>
-              <td class="pair">{{ r.team }}{% if loop.index <= 2 and r.p > 0 %}<span class="qb">{{ 'Q' if done else 'Q?' }}</span>{% endif %}</td>
+              <td class="pair">{{ r.team }}{% if r.q and r.p > 0 %}<span class="qb">{{ 'Q' if done else 'Q?' }}</span>{% endif %}</td>
               <td>{{ r.p }}</td><td class="w">{{ r.w }}</td><td>{{ r.l }}</td>
               <td>{{ r.gf }}-{{ r.ga }}</td><td>{{ '%+d'|format(r.gd) }}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
+        {% if group_matches.get(g) %}
         <details class="gm">
           <summary>Matches ({{ group_matches.get(g, [])|length }})</summary>
           {% for m in group_matches.get(g, []) %}{{ mrow(m) }}{% endfor %}
         </details>
+        {% endif %}
       </div>
       {% endfor %}
     </div>
@@ -114,7 +116,8 @@
 
     {% else %}
     <div class="bracket" style="margin-top: 18px">
-      {% for title, slots in [('Quarter-finals', ['QF1','QF2','QF3','QF4']),
+      {% for title, slots in [('Round of 16', ['R16-1','R16-2','R16-3','R16-4','R16-5','R16-6','R16-7','R16-8']),
+                              ('Quarter-finals', ['QF1','QF2','QF3','QF4']),
                               ('Semi-finals', ['SF1','SF2']), ('Final', ['F'])] %}
         {% if slots[0] in ko %}
         <div class="b-col">
