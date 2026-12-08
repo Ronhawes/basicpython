@@ -83,6 +83,35 @@ def check_login(username, password):
     return row is not None and bcrypt.checkpw(password.encode(), row[0].encode())
 
 
+def get_user(email):
+    rows = fetch_all("SELECT * FROM app_users WHERE email = %s", (email.lower(),))
+    return rows[0] if rows else None
+
+
+def create_user(name, email, password=None):
+    email = email.lower()
+    hashed = (bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+              if password else None)
+    run("INSERT INTO app_users (username, email, name, password_hash) "
+        "VALUES (%s, %s, %s, %s)", (email, email, name, hashed))
+
+
+def check_login_email(email, password):
+    u = get_user(email)
+    if not u or not u["password_hash"]:
+        return None
+    ok = bcrypt.checkpw(password.encode(), u["password_hash"].encode())
+    return u if ok else None
+
+
+def google_user(email, name):
+    u = get_user(email)
+    if not u:
+        create_user(name, email)
+        u = get_user(email)
+    return u
+
+
 if __name__ == "__main__":  # run this file once to set up
     create_table()
     add_user(input("New username: ").strip(), input("New password: "))
