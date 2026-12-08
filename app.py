@@ -1,9 +1,11 @@
 from flask import abort
-from draw import group_standings, parse_score
+from draw import group_standings, score_winner
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
 import os
+import threading
+import time
 from datetime import datetime
 from functools import wraps
 from zoneinfo import ZoneInfo
@@ -86,15 +88,42 @@ def db_error(e):
     return "Database error. Check DATABASE_URL in your .env file.", 500
 
 
+MAX_FAILS = 5
+LOCKOUT = 15 * 60  # seconds
+_fails = {}  # (ip, username) -> list of failure times
+_fails_lock = threading.Lock()
+
+
+def _recent_fails(key):
+    cutoff = time.time() - LOCKOUT
+    with _fails_lock:
+        times = [t for t in _fails.get(key, []) if t > cutoff]
+        if times:
+            _fails[key] = times
+        else:
+            _fails.pop(key, None)
+        return len(times)
+
+
+def _record_fail(key):
+    with _fails_lock:
+        _fails.setdefault(key, []).append(time.time())
+
+
 @app.route("/", methods=["GET", "POST"])
 def login():
+    if "user" in session:
+        return redirect(url_for("dashboard"))
     error = None
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        key = (request.remote_addr, username.lower())
 
         if not username or not password:
             error = "Please fill in both fields"
+        elif _recent_fails(key) >= MAX_FAILS:
+            error = "Too many failed attempts. Try again in 15 minutes."
         else:
             try:
                 valid = check_login(username, password)
@@ -103,8 +132,12 @@ def login():
                 error = "Database error"
             else:
                 if valid:
+                    with _fails_lock:
+                        _fails.pop(key, None)
+                    session.clear()
                     session["user"] = username
                     return redirect(url_for("dashboard"))
+                _record_fail(key)
                 error = "Invalid username or password"
 
     return render_template("login.html", error=error)
@@ -154,16 +187,17 @@ def schedule():
 @login_required
 def now():
     live = fetch_all(
-        "SELECT m.*, t.name AS tournament FROM matches m "
+        "SELECT m.*, t.name AS tournament FROM match_details m "
         "JOIN tournaments t ON t.id = m.tournament_id "
         "WHERE m.status = 'live' ORDER BY m.scheduled_at")
     coming = fetch_all(
-        "SELECT m.*, t.name AS tournament FROM matches m "
+        "SELECT m.*, t.name AS tournament FROM match_details m "
         "JOIN tournaments t ON t.id = m.tournament_id "
         "WHERE m.status = 'scheduled' AND m.scheduled_at >= now() "
         "ORDER BY m.scheduled_at LIMIT 5")
     for m in live + coming:
-        localize(m)
+        if m["scheduled_at"]:
+            localize(m)
     return render_template("now.html", user=session["user"], active="now",
                            live=live, coming=coming)
 
@@ -238,9 +272,11 @@ def tournament(tid):
         podium = None
         f = ko.get("F")
         if f and f["status"] == "finished" and f["team1_id"] and f["team2_id"]:
-            s1, s2, g1, g2 = parse_score(f["score"])
-            podium = ((f["team1"], f["team2"]) if (s1, g1) > (s2, g2)
-                      else (f["team2"], f["team1"]))
+            w = score_winner(f["score"])
+            if w == 1:
+                podium = (f["team1"], f["team2"])
+            elif w == 2:
+                podium = (f["team2"], f["team1"])
 
         live_rows = sorted((r for g in standings.values() for r in g),
                            key=lambda r: (-r["w"], -r["gd"], -r["gf"]))
@@ -257,4 +293,5 @@ def logout():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # debug mode exposes a code console: only turn it on locally (FLASK_DEBUG=1)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

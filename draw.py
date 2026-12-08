@@ -1,7 +1,7 @@
 import random
 from itertools import combinations, groupby
 from psycopg2.extras import RealDictCursor
-from db import connect, run, fetch_all
+from db import connection, run, fetch_all
 
 LETTERS = "ABCD"
 
@@ -38,14 +38,23 @@ def parse_score(score):
     return s1, s2, g1, g2
 
 
+def score_winner(score):
+    """1 or 2 for the side that won (sets, then games); None if no clear winner."""
+    s1, s2, g1, g2 = parse_score(score)
+    if (s1, g1) > (s2, g2):
+        return 1
+    if (s2, g2) > (s1, g1):
+        return 2
+    return None
+
+
 def make_draw(level_id, n_groups=4):
     """Snake-seeds the teams into groups, then creates the group matches
     and the empty knockout matches."""
     if n_groups not in BRACKETS:
         raise ValueError("n_groups must be 2 or 4")
-    conn = connect()
-    try:
-        with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+    with connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT 1 FROM matches WHERE level_id=%s "
                         "AND status <> 'scheduled'", (level_id,))
             if cur.fetchone():
@@ -82,15 +91,13 @@ def make_draw(level_id, n_groups=4):
                 cur.execute(
                     "INSERT INTO matches (tournament_id, level_id, stage, slot) "
                     "VALUES (%s,%s,%s,%s)", (tid, level_id, _stage(slot), slot))
-    finally:
-        conn.close()
 
 
 def _h2h_winner(a_id, b_id, done):
     for m in done:
         if {m["team1_id"], m["team2_id"]} == {a_id, b_id}:
-            s1, s2, g1, g2 = parse_score(m["score"])
-            return m["team1_id"] if (s1, g1) > (s2, g2) else m["team2_id"]
+            w = score_winner(m["score"])
+            return {1: m["team1_id"], 2: m["team2_id"]}.get(w)
     return None
 
 
@@ -130,9 +137,10 @@ def group_standings(level_id):
         a["p"] += 1; b["p"] += 1
         a["gf"] += g1; a["ga"] += g2
         b["gf"] += g2; b["ga"] += g1
-        if (s1, g1) > (s2, g2):
+        w = score_winner(m["score"])
+        if w == 1:
             a["w"] += 1; b["l"] += 1
-        else:
+        elif w == 2:
             b["w"] += 1; a["l"] += 1
 
     by_group = {}
@@ -146,6 +154,8 @@ def group_standings(level_id):
 
 def fill_knockouts(level_id):
     st = group_standings(level_id)
+    if any(len(rows) < 2 for rows in st.values()):
+        return  # every group needs a winner and a runner-up
     for slot, a, b in BRACKETS.get(len(st), []):
         if not a:
             continue
@@ -157,8 +167,13 @@ def fill_knockouts(level_id):
 def finish_match(match_id, score):
     """Saves the score. When the last group match ends, the knockouts are
     filled in. When a knockout match ends, the winner moves to the next round."""
-    m = fetch_all("SELECT * FROM matches WHERE id=%s", (match_id,))[0]
-    s1, s2, g1, g2 = parse_score(score)
+    rows = fetch_all("SELECT * FROM matches WHERE id=%s", (match_id,))
+    if not rows:
+        raise ValueError(f"No match with id {match_id}")
+    m = rows[0]
+    w = score_winner(score)
+    if w is None:
+        raise ValueError(f"Score {score!r} has no clear winner")
     run("UPDATE matches SET score=%s, status='finished' WHERE id=%s",
         (score, match_id))
 
@@ -170,7 +185,7 @@ def finish_match(match_id, score):
             fill_knockouts(m["level_id"])
         return
 
-    winner = m["team1_id"] if (s1, g1) > (s2, g2) else m["team2_id"]
+    winner = m["team1_id"] if w == 1 else m["team2_id"]
     nxt = NEXT.get(m["slot"])
     if nxt:
         slot, col = nxt

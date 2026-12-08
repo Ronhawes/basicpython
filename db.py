@@ -1,37 +1,62 @@
 from dotenv import load_dotenv
 load_dotenv()
 import os
+import threading
+from contextlib import contextmanager
+
 import bcrypt
 import psycopg2
 from psycopg2.extras import RealDictCursor
+from psycopg2.pool import ThreadedConnectionPool
+
+_pool = None
+_pool_lock = threading.Lock()
 
 
-def connect():
-    return psycopg2.connect(
-        os.environ["DATABASE_URL"], sslmode="require", connect_timeout=10
-    )
+def _get_pool():
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ThreadedConnectionPool(
+                    1, 10, os.environ["DATABASE_URL"], sslmode="require",
+                    connect_timeout=10, keepalives=1, keepalives_idle=30)
+    return _pool
+
+
+@contextmanager
+def connection():
+    """Borrows a pooled connection; commits on success, rolls back on error.
+    Broken connections are thrown away instead of going back to the pool."""
+    pool = _get_pool()
+    conn = pool.getconn()
+    broken = False
+    try:
+        with conn:
+            yield conn
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        broken = True
+        raise
+    finally:
+        pool.putconn(conn, close=broken or bool(conn.closed))
 
 
 def run(query, params=None):
-    conn = connect()
-    try:
-        with conn, conn.cursor() as cur:  # commits on success
-            cur.execute(query, params)
-            return cur.fetchone() if cur.description else None
-    finally:
-        conn.close()
-
-
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(query, params)
+        return cur.fetchone() if cur.description else None
 
 
 def fetch_all(query, params=None):
-    conn = connect()
-    try:
-        with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(query, params)
-            return cur.fetchall()
-    finally:
-        conn.close()        
+    # reads are safe to retry once, e.g. when the server dropped an idle connection
+    for attempt in (1, 2):
+        try:
+            with connection() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(query, params)
+                return cur.fetchall()
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            if attempt == 2:
+                raise
 
 
 def create_table():
