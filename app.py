@@ -11,15 +11,18 @@ from zoneinfo import ZoneInfo
 
 import psycopg2
 from authlib.integrations.flask_client import OAuth
-from flask import (Flask, abort, flash, redirect, render_template, request,
-                   session, url_for)
-from db import (check_login_email, create_user, fetch_all, get_user,
-                google_user, run)
+from flask import (Flask, Response, abort, flash, redirect, render_template,
+                   request, session, url_for)
+from db import (auto_link, check_login_email, create_user, delete_account,
+                ensure_profile_columns, fetch_all, get_avatar, get_my_ranking,
+                get_user, google_user, link_ranking, run, search_rankings,
+                set_avatar, unlink_ranking, update_profile, username_taken)
 from draw import group_standings, score_winner, tournament_standings
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECRET_KEY"]
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["MAX_CONTENT_LENGTH"] = 3 * 1024 * 1024  # profile photo uploads
 TZ = ZoneInfo("Africa/Nairobi")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -89,6 +92,7 @@ def inject_globals():
     qs = urlencode(args)
     auth = request.args.get("auth")
     return dict(user=session.get("user"),
+                avatar_v=session.get("avatar_v", 0),
                 current_url=request.path + ("?" + qs if qs else ""),
                 auth_open=auth if auth in ("login", "signup") else "",
                 year=today().year)
@@ -185,10 +189,11 @@ def _record_fail(key):
 
 
 # ---------- accounts ----------
-def log_in(name, email):
+def log_in(u):
     session.clear()  # fresh session on login
-    session["user"] = name
-    session["email"] = email
+    session["user"] = u["name"] or u["username"] or u["email"]
+    session["email"] = u["email"]
+    session["avatar_v"] = u.get("avatar_v") or 0
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -214,7 +219,7 @@ def login():
         return back_to(nxt, "login", "Invalid email or password.")
     with _fails_lock:
         _fails.pop(key, None)
-    log_in(u["name"] or u["username"], email)
+    log_in(u)
     return redirect(nxt)
 
 
@@ -233,10 +238,15 @@ def signup():
             return back_to(nxt, "signup",
                            "An account with this email already exists.")
         create_user(name, email, password)
+        u = get_user(email)
     except psycopg2.Error as e:
         print(e)
         return back_to(nxt, "signup", "Database error. Try again.")
-    log_in(name, email)
+    try:  # the account exists by now; a failed link shouldn't block sign-up
+        auto_link(email, name)
+    except psycopg2.Error as e:
+        print(e)
+    log_in(u)
     return redirect(nxt)
 
 
@@ -263,11 +273,13 @@ def google_callback():
     if not email or not info.get("email_verified"):
         return back_to(nxt, "login", "Your Google email isn't verified.")
     try:
-        u = google_user(email, info.get("name") or email.split("@")[0])
+        u, created = google_user(email, info.get("name") or email.split("@")[0])
+        if created:
+            auto_link(email, u["name"] or "")
     except psycopg2.Error as e:
         print(e)
         return back_to(nxt, "login", "Database error. Try again.")
-    log_in(u["name"] or email, email)
+    log_in(u)
     return redirect(nxt)
 
 
@@ -275,6 +287,12 @@ def google_callback():
 def logout():
     session.clear()
     return redirect(url_for("dashboard"))
+
+
+try:  # adds the profile photo columns if they're missing
+    ensure_profile_columns()
+except psycopg2.Error as e:
+    print("Couldn't update app_users columns:", e)
 
 
 # ---------- public pages ----------
@@ -292,11 +310,48 @@ def dashboard():
     comments = fetch_all(
         "SELECT name, body, created_at FROM comments "
         "ORDER BY created_at DESC LIMIT 20")
+    my_rank = get_my_ranking(session["email"]) if session.get("email") else None
     fan = "hero.jpeg"  # picture in the comments section
     return render_template("dashboard.html", active="home", tour=tour,
                            phase=phase, days_until=days_until,
                            upcoming=upcoming, past=past, comments=comments,
-                           fan=fan, today=today())
+                           my_rank=my_rank, fan=fan, today=today())
+
+
+@app.route("/search")
+def search():
+    """Tournaments and players matching ?q=, as a fragment for the home page."""
+    q = " ".join(request.args.get("q", "").split())[:60]
+    if len(q) < 2:
+        return ""
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    tours = fetch_all(
+        "SELECT * FROM tournaments WHERE name ILIKE %s OR venue ILIKE %s "
+        "ORDER BY start_date DESC LIMIT 8", (like, like))
+    rows = fetch_all(
+        "SELECT p.player, p.partner, l.id AS level_id, l.name AS level, "
+        "       t.id AS tid, t.name AS tournament, t.start_date "
+        "FROM (SELECT level_id, player1 AS player, player2 AS partner FROM teams "
+        "      UNION ALL "
+        "      SELECT level_id, player2, player1 FROM teams) p "
+        "JOIN levels l ON l.id = p.level_id "
+        "JOIN tournaments t ON t.id = l.tournament_id "
+        "WHERE p.player ILIKE %s "
+        "ORDER BY lower(p.player), t.start_date DESC LIMIT 40", (like,))
+    ranks = fetch_all(
+        "SELECT player, category, rank, points, tournaments FROM rankings "
+        "WHERE player ILIKE %s ORDER BY rank, player LIMIT 20", (like,))
+    players = {}  # name -> {"name", "ranks", "plays"}, one entry per player
+    for r in ranks:
+        key = " ".join(r["player"].lower().split())
+        players.setdefault(key, {"name": r["player"].strip(), "ranks": [],
+                                 "plays": []})["ranks"].append(r)
+    for r in rows:
+        key = " ".join(r["player"].lower().split())
+        players.setdefault(key, {"name": r["player"].strip().title(),
+                                 "ranks": [], "plays": []})["plays"].append(r)
+    return render_template("search_results.html", q=q, tours=tours,
+                           players=list(players.values())[:10], today=today())
 
 
 @app.post("/comment")
@@ -508,6 +563,126 @@ def tournament(tid):
                    complete=complete, ko=ko, podium=podium, live_rows=live_rows)
 
     return render_template("tournament.html", **ctx)
+
+
+# ---------- profile ----------
+def need_login():
+    if not session.get("email"):
+        return redirect(url_for("dashboard", auth="login"))
+
+
+@app.route("/profile")
+def profile():
+    if (r := need_login()):
+        return r
+    q = " ".join(request.args.get("q", "").split())[:60]
+    results = search_rankings(q) if len(q) >= 2 else []
+    u = get_user(session["email"])
+    if not u:  # account was deleted elsewhere
+        session.clear()
+        return redirect(url_for("dashboard"))
+    return render_template("profile.html", active="profile", q=q,
+                           results=results, me=u,
+                           mine=get_my_ranking(session["email"]),
+                           msg=request.args.get("m"))
+
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
+# first bytes of each allowed image format
+IMAGE_SIGS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg",
+              b"GIF87a": "image/gif", b"GIF89a": "image/gif"}
+
+
+def image_type(data):
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return next((t for sig, t in IMAGE_SIGS.items() if data.startswith(sig)),
+                None)
+
+
+@app.post("/profile/details")
+def profile_details():
+    if (r := need_login()):
+        return r
+    name = " ".join(request.form.get("name", "").split())[:80]
+    username = request.form.get("username", "").strip()
+    u = get_user(session["email"])
+    if not name:
+        return redirect(url_for("profile", m="noname"))
+    if username != u["username"]:  # old accounts use their email as username
+        if not USERNAME_RE.match(username):
+            return redirect(url_for("profile", m="badusername"))
+        if username_taken(username, session["email"]):
+            return redirect(url_for("profile", m="usertaken"))
+    if not update_profile(session["email"], name, username):
+        return redirect(url_for("profile", m="usertaken"))
+    session["user"] = name
+    return redirect(url_for("profile", m="saved"))
+
+
+@app.post("/profile/photo")
+def profile_photo():
+    if (r := need_login()):
+        return r
+    if request.form.get("remove"):
+        session["avatar_v"] = 0
+        set_avatar(session["email"], None, None)
+        return redirect(url_for("profile", m="photoremoved"))
+    f = request.files.get("photo")
+    data = f.read() if f else b""
+    mime = image_type(data) if data else None
+    if not mime:
+        return redirect(url_for("profile", m="badphoto"))
+    session["avatar_v"] = set_avatar(session["email"], data, mime)
+    return redirect(url_for("profile", m="photo"))
+
+
+@app.errorhandler(413)
+def too_large(e):
+    if request.path == "/profile/photo":
+        return redirect(url_for("profile", m="bigphoto"))
+    return "Upload too large.", 413
+
+
+@app.route("/me/avatar")
+def my_avatar():
+    if not session.get("email"):
+        abort(404)
+    a = get_avatar(session["email"])
+    if not a:
+        abort(404)
+    resp = Response(a[0], mimetype=a[1])
+    resp.headers["Cache-Control"] = "private, max-age=31536000"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@app.post("/profile/delete")
+def profile_delete():
+    if (r := need_login()):
+        return r
+    if request.form.get("confirm", "").strip() != "DELETE":
+        return redirect(url_for("profile", m="noconfirm"))
+    delete_account(session["email"])
+    session.clear()
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/profile/ranking")
+def profile_ranking():
+    if (r := need_login()):
+        return r
+    ok = link_ranking(session["email"], request.form.get("player", ""),
+                      request.form.get("category", ""))
+    return redirect(url_for("profile", m="linked" if ok else "taken"))
+
+
+@app.post("/profile/ranking/remove")
+def profile_ranking_remove():
+    if (r := need_login()):
+        return r
+    unlink_ranking(session["email"])
+    return redirect(url_for("profile", m="removed"))
 
 
 # ---------- registration ----------

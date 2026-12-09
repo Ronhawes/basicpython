@@ -52,6 +52,44 @@
 </section>
 
 <div class="rows">
+  {% if user %}
+  <section class="row-section">
+    <h2 class="row-title">Your ranking</h2>
+    {% if my_rank and my_rank.rank %}
+    <div class="rank-card">
+      <div class="rank-num">#{{ my_rank.rank }} <small>of {{ my_rank.total }}</small></div>
+      <div class="rank-meta">
+        <strong>{{ my_rank.player }}</strong>
+        <span>KPF {{ 'Men' if my_rank.category == 'men' else 'Women' }} · {{ my_rank.points }} pts · {{ my_rank.tournaments }} tournament{{ 's' if my_rank.tournaments != 1 }}</span>
+      </div>
+      <a class="pill" href="{{ url_for('standing', c=my_rank.category) }}">Full rankings</a>
+      <a class="pill" href="{{ url_for('profile') }}">Change</a>
+    </div>
+    {% elif my_rank %}
+    <div class="rank-card">
+      <div class="rank-meta"><strong>{{ my_rank.player }}</strong>
+        <span>This name isn't in the latest rankings.</span></div>
+      <a class="pill" href="{{ url_for('profile') }}">Change</a>
+    </div>
+    {% else %}
+    <div class="rank-card">
+      <div class="rank-meta"><strong>No ranking linked yet</strong>
+        <span>We couldn't match your name to the KPF rankings. If you've played a ranking tournament, find your name and link it.</span></div>
+      <a class="btn primary" href="{{ url_for('profile') }}">Link my ranking</a>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+  <section class="row-section search-section">
+    <form class="search" id="search" role="search" action="{{ url_for('search') }}" autocomplete="off">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="search" name="q" id="searchQ" maxlength="60"
+             placeholder="Search a tournament or a player" aria-label="Search a tournament or a player">
+      <button type="submit">Search</button>
+    </form>
+    <div class="search-results" id="searchResults" hidden></div>
+  </section>
+
   <section class="row-section">
     <h2 class="row-title">Upcoming tournaments</h2>
     {% if upcoming %}
@@ -156,6 +194,39 @@
       } catch (_) {}
     });
   });
+  // search: results show as you type, under the search bar
+  const sForm = document.getElementById('search');
+  const sInput = document.getElementById('searchQ');
+  const sOut = document.getElementById('searchResults');
+  let sTimer = null, sLast = '';
+  async function runSearch() {
+    const q = sInput.value.trim();
+    if (q === sLast) return;
+    sLast = q;
+    if (q.length < 2) { sOut.hidden = true; sOut.innerHTML = ''; return; }
+    try {
+      const r = await fetch(sForm.action + '?q=' + enc(q));
+      const html = await r.text();
+      if (q !== sInput.value.trim()) return;  // a newer search is on its way
+      sOut.innerHTML = html;
+      sOut.hidden = false;
+    } catch (_) {
+      sOut.innerHTML = '<p class="sr-none">Couldn\'t search. Try again.</p>';
+      sOut.hidden = false;
+      sLast = '';
+    }
+  }
+  sInput.addEventListener('input', function () {
+    clearTimeout(sTimer);
+    sTimer = setTimeout(runSearch, 250);
+  });
+  sForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    clearTimeout(sTimer);
+    sLast = '';
+    runSearch();
+  });
+
   const hide = document.getElementById('hideC'), body = document.getElementById('cBody');
   hide.addEventListener('change', function () { body.hidden = hide.checked; });
 })();

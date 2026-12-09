@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+{% set notes = {'linked': 'Ranking linked to your account.',
+                'removed': 'Ranking removed from your account.',
+                'taken': "That name isn't available. It may already belong to another account.",
+                'saved': 'Profile updated.',
+                'noname': 'Enter your full name.',
+                'badusername': 'Usernames are 3–30 characters: letters, numbers, dots and underscores.',
+                'usertaken': 'That username is already taken.',
+                'photo': 'Profile photo updated.',
+                'photoremoved': 'Profile photo removed.',
+                'badphoto': 'Choose a PNG, JPG, GIF or WebP image.',
+                'bigphoto': 'That photo is too large. The limit is 3 MB.',
+                'noconfirm': 'Type DELETE to confirm deleting your account.'} %}
+{% set bad = ['taken', 'noname', 'badusername', 'usertaken', 'badphoto', 'bigphoto', 'noconfirm'] %}
+<div class="wrap">
+  <div class="p-head">
+    {% if avatar_v %}<img class="avatar big" src="{{ url_for('my_avatar', v=avatar_v) }}" alt="">
+    {% else %}<span class="avatar big">{{ (user or '?')[:1]|upper }}</span>{% endif %}
+    <div>
+      <h1>{{ me.name or user }}</h1>
+      <p class="sub">{% if me.username and '@' not in me.username %}@{{ me.username }} · {% endif %}{{ me.email }}</p>
+    </div>
+  </div>
+
+  {% if msg in notes %}<div class="note {{ 'bad' if msg in bad }}">{{ notes[msg] }}</div>{% endif %}
+
+  <h2>Profile settings</h2>
+  <div class="p-grid">
+    <form class="p-card" method="post" action="{{ url_for('profile_photo') }}" enctype="multipart/form-data">
+      <h3>Profile photo</h3>
+      <input type="file" name="photo" accept="image/png,image/jpeg,image/gif,image/webp" required>
+      <p class="muted small">PNG, JPG, GIF or WebP, up to 3 MB.</p>
+      <div class="p-actions">
+        <button class="claim" type="submit">Upload</button>
+        {% if avatar_v %}<button class="pill" type="submit" name="remove" value="1" formnovalidate>Remove</button>{% endif %}
+      </div>
+    </form>
+
+    <form class="p-card" method="post" action="{{ url_for('profile_details') }}">
+      <h3>Details</h3>
+      <label>Full name</label>
+      <input name="name" value="{{ me.name or '' }}" maxlength="80" required>
+      <label>Username</label>
+      <input name="username" value="{{ me.username or '' }}" maxlength="64" required>
+      <div class="p-actions"><button class="claim" type="submit">Save</button></div>
+    </form>
+  </div>
+
+  <h2>Your KPF ranking</h2>
+  {% if mine and mine.rank %}
+  <div class="rank-card">
+    <div class="rank-num">#{{ mine.rank }} <small>of {{ mine.total }}</small></div>
+    <div class="rank-meta">
+      <strong>{{ mine.player }}</strong>
+      <span>{{ 'Men' if mine.category == 'men' else 'Women' }} · {{ mine.points }} pts</span>
+    </div>
+    <form method="post" action="{{ url_for('profile_ranking_remove') }}">
+      <button class="pill" type="submit">Unlink</button>
+    </form>
+  </div>
+  {% elif mine %}
+  <p class="muted">Linked to <strong>{{ mine.player }}</strong>, who isn't in the latest rankings.</p>
+  <form method="post" action="{{ url_for('profile_ranking_remove') }}"><button class="pill" type="submit">Unlink</button></form>
+  {% else %}
+  <p class="muted">No ranking linked yet.</p>
+  {% endif %}
+
+  <h2>Find your name in the rankings</h2>
+  <form class="s-form" method="get" action="{{ url_for('profile') }}">
+    <input name="q" value="{{ q }}" placeholder="Search your name, e.g. Ronnie" minlength="2" required>
+    <button type="submit">Search</button>
+  </form>
+
+  {% if q and not results %}<p class="muted">No players found for "{{ q }}". Try a shorter search, or check the spelling on the Rankings page.</p>{% endif %}
+  {% for r in results %}
+  <div class="match">
+    <div class="m-info">
+      <div class="m-teams">{{ r.player }}<span class="cat">{{ r.category }}</span></div>
+      <div class="m-sub">Rank #{{ r.rank }} · {{ r.points }} pts</div>
+    </div>
+    <form method="post" action="{{ url_for('profile_ranking') }}">
+      <input type="hidden" name="player" value="{{ r.player }}">
+      <input type="hidden" name="category" value="{{ r.category }}">
+      <button class="claim" type="submit" {{ 'disabled' if r.taken }}>{{ 'Taken' if r.taken else 'This is me' }}</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  <h2>Account</h2>
+  <div class="p-grid">
+    <div class="p-card">
+      <h3>Log out</h3>
+      <p class="muted small">Sign out of PadelHuz on this device.</p>
+      <div class="p-actions"><a class="pill" href="{{ url_for('logout') }}">Log out</a></div>
+    </div>
+    <form class="p-card danger" method="post" action="{{ url_for('profile_delete') }}"
+          onsubmit="return confirm('Delete your account permanently? This cannot be undone.')">
+      <h3>Delete account</h3>
+      <p class="muted small">Removes your account, photo, linked ranking and comments. Tournament registrations stay with the organisers. Type <strong>DELETE</strong> to confirm.</p>
+      <input name="confirm" placeholder="DELETE" autocomplete="off" required pattern="DELETE">
+      <div class="p-actions"><button class="danger-btn" type="submit">Delete account</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

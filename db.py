@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 import bcrypt
 import psycopg2
+from psycopg2 import errors as pg_errors
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 
@@ -126,12 +127,120 @@ def check_login_email(email, password):
     return u if ok else None
 
 
+def find_ranking_matches(name):
+    return fetch_all(
+        "SELECT DISTINCT category, player FROM rankings "
+        "WHERE lower(trim(player)) = lower(trim(%s))", (name,))
+
+
+def search_rankings(q, limit=12):
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return fetch_all(
+        "SELECT DISTINCT ON (r.category, lower(r.player)) r.category, r.player, "
+        "r.rank, r.points, "
+        "EXISTS (SELECT 1 FROM app_users u WHERE u.ranking_category = r.category "
+        "  AND lower(u.ranking_player) = lower(r.player)) AS taken "
+        "FROM rankings r WHERE r.player ILIKE %s "
+        "ORDER BY r.category, lower(r.player), r.rank LIMIT %s",
+        (like, limit))
+
+
+def link_ranking(email, player, category):
+    """True if linked. False if the name doesn't exist or another account has it."""
+    if category not in ("men", "women"):
+        return False
+    rows = fetch_all(
+        "SELECT player FROM rankings WHERE category = %s "
+        "AND lower(player) = lower(%s) LIMIT 1", (category, player))
+    if not rows:
+        return False
+    try:
+        run("UPDATE app_users SET ranking_player = %s, ranking_category = %s "
+            "WHERE email = %s", (rows[0]["player"], category, email.lower()))
+    except pg_errors.UniqueViolation:
+        return False
+    return True
+
+
+def unlink_ranking(email):
+    run("UPDATE app_users SET ranking_player = NULL, ranking_category = NULL "
+        "WHERE email = %s", (email.lower(),))
+
+
+def get_my_ranking(email):
+    rows = fetch_all(
+        "SELECT u.ranking_player AS player, u.ranking_category AS category, "
+        "r.rank, r.points, r.tournaments, "
+        "(SELECT count(*) FROM rankings x WHERE x.category = u.ranking_category) AS total "
+        "FROM app_users u LEFT JOIN LATERAL ("
+        "  SELECT * FROM rankings r WHERE r.category = u.ranking_category "
+        "  AND lower(r.player) = lower(u.ranking_player) ORDER BY r.rank LIMIT 1"
+        ") r ON true "
+        "WHERE u.email = %s AND u.ranking_player IS NOT NULL", (email.lower(),))
+    return rows[0] if rows else None
+
+
+def auto_link(email, name):
+    """Links automatically only when exactly one ranking has this exact name."""
+    m = find_ranking_matches(name)
+    if len(m) == 1:
+        return link_ranking(email, m[0]["player"], m[0]["category"])
+    return False
+
+
 def google_user(email, name):
     u = get_user(email)
+    created = False
     if not u:
         create_user(name, email)
         u = get_user(email)
-    return u
+        created = True
+    return u, created
+
+
+def ensure_profile_columns():
+    run("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar BYTEA")
+    run("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_type TEXT")
+    run("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_v INTEGER "
+        "NOT NULL DEFAULT 0")
+
+
+def update_profile(email, name, username):
+    """False if the username belongs to another account."""
+    try:
+        run("UPDATE app_users SET name = %s, username = %s WHERE email = %s",
+            (name, username, email.lower()))
+    except pg_errors.UniqueViolation:
+        return False
+    return True
+
+
+def username_taken(username, email):
+    return bool(fetch_all(
+        "SELECT 1 FROM app_users WHERE lower(username) = lower(%s) "
+        "AND email <> %s", (username, email.lower())))
+
+
+def set_avatar(email, data, mime):
+    row = run("UPDATE app_users SET avatar = %s, avatar_type = %s, "
+              "avatar_v = avatar_v + 1 WHERE email = %s RETURNING avatar_v",
+              (psycopg2.Binary(data) if data else None, mime, email.lower()))
+    return row[0] if row else 0
+
+
+def get_avatar(email):
+    rows = fetch_all("SELECT avatar, avatar_type FROM app_users "
+                     "WHERE email = %s AND avatar IS NOT NULL", (email.lower(),))
+    return (bytes(rows[0]["avatar"]), rows[0]["avatar_type"]) if rows else None
+
+
+def delete_account(email):
+    email = email.lower()
+    with connection() as conn, conn.cursor() as cur:  # one transaction
+        cur.execute("DELETE FROM comments WHERE user_email = %s", (email,))
+        cur.execute("UPDATE registrations SET user_email = NULL "
+                    "WHERE user_email = %s", (email,))
+        cur.execute("DELETE FROM app_users WHERE email = %s", (email,))
 
 
 if __name__ == "__main__":  # run this file once to set up

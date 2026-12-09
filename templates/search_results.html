@@ -1,0 +1,40 @@
+{% if tours %}
+<div class="sr-group">
+  <div class="sr-head">Tournaments</div>
+  {% for t in tours %}
+  <a class="sr-item" href="{{ url_for('schedule', t=t.id) }}"
+     data-popup="{{ url_for('results', tid=t.id) if t.end_date < today else url_for('popup_schedule', tid=t.id) }}">
+    <i class="fa-solid fa-trophy"></i>
+    <span><strong>{{ t.name }}</strong>
+      <small>{{ fmt_range(t.start_date, t.end_date) }}{% if t.venue %} · {{ t.venue }}{% endif %}</small></span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if players %}
+<div class="sr-group">
+  <div class="sr-head">Players</div>
+  {% for pl in players %}
+  <div class="sr-player">
+    <div class="sr-name"><i class="fa-solid fa-user"></i> {{ pl.name }}</div>
+    {% for r in pl.ranks %}
+    <a class="sr-rank" href="{{ url_for('standing', c=r.category) }}">
+      <span class="sr-pos">#{{ r.rank }}</span>
+      KPF ranking · {{ 'Men' if r.category == 'men' else 'Women' }}
+      <small>{{ r.points }} pts · {{ r.tournaments }} tournament{{ 's' if r.tournaments != 1 }}</small>
+    </a>
+    {% endfor %}
+    {% if not pl.ranks %}<div class="sr-rank sr-unranked">Not ranked yet</div>{% endif %}
+    {% for p in pl.plays[:4] %}
+    <a class="sr-play" href="{{ url_for('tournament', tid=p.tid, l=p.level_id) }}"
+       data-popup="{{ url_for('results', tid=p.tid, l=p.level_id) }}">
+      {{ p.tournament }} · {{ p.level }} <small>with {{ p.partner }}</small>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% if not tours and not players %}
+<p class="sr-none">No tournaments or players match “{{ q }}”.</p>
+{% endif %}
