@@ -15,7 +15,7 @@ _pool_lock = threading.Lock()
 
 
 def _get_pool():
-    global _pool
+    global _pool 
     if _pool is None:
         with _pool_lock:
             if _pool is None:
@@ -28,7 +28,7 @@ def _get_pool():
 @contextmanager
 def connection():
     """Borrows a pooled connection; commits on success, rolls back on error.
-    Broken connections are thrown away instead of going back to the pool."""
+    Broken connections are thrown away instead of going back to  the pool."""
     pool = _get_pool()
     conn = pool.getconn()
     broken = False
